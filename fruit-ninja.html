@@ -1,0 +1,728 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Fruit Ninja</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            font-family: 'Arial', sans-serif;
+            overflow: hidden;
+        }
+
+        #gameContainer {
+            position: relative;
+            width: 100%;
+            height: 100vh;
+            max-width: 800px;
+            max-height: 600px;
+            background: linear-gradient(180deg, #87CEEB 0%, #E0F6FF 100%);
+            border: 4px solid #333;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3);
+            overflow: hidden;
+        }
+
+        canvas {
+            display: block;
+            cursor: crosshair;
+            width: 100%;
+            height: 100%;
+        }
+
+        #hud {
+            position: absolute;
+            top: 20px;
+            left: 0;
+            right: 0;
+            display: flex;
+            justify-content: space-around;
+            padding: 0 20px;
+            font-size: 24px;
+            font-weight: bold;
+            color: #333;
+            z-index: 10;
+            text-shadow: 2px 2px 4px rgba(255, 255, 255, 0.8);
+        }
+
+        #score, #lives {
+            background: rgba(255, 255, 255, 0.9);
+            padding: 8px 16px;
+            border-radius: 8px;
+            box-shadow: 0 2px 5px rgba(0, 0, 0, 0.2);
+        }
+
+        #gameOver {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(0, 0, 0, 0.9);
+            padding: 40px;
+            border-radius: 15px;
+            text-align: center;
+            color: white;
+            z-index: 100;
+            display: none;
+            box-shadow: 0 10px 40px rgba(0, 0, 0, 0.5);
+        }
+
+        #gameOver h1 {
+            font-size: 48px;
+            margin-bottom: 20px;
+            color: #ff6b6b;
+        }
+
+        #gameOver p {
+            font-size: 28px;
+            margin-bottom: 30px;
+            color: #ffd700;
+        }
+
+        #gameOver button {
+            font-size: 20px;
+            padding: 12px 30px;
+            background: #667eea;
+            color: white;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            transition: all 0.3s;
+        }
+
+        #gameOver button:hover {
+            background: #764ba2;
+            transform: scale(1.05);
+        }
+
+        .combo-text {
+            position: absolute;
+            font-size: 24px;
+            font-weight: bold;
+            color: #ff6b6b;
+            pointer-events: none;
+            text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.3);
+        }
+    </style>
+</head>
+<body>
+    <div id="gameContainer">
+        <canvas id="gameCanvas"></canvas>
+        <div id="hud">
+            <div id="score">Score: 0</div>
+            <div id="lives">Lives: ❤️❤️❤️</div>
+        </div>
+        <div id="gameOver">
+            <h1>GAME OVER!</h1>
+            <p id="finalScore">Final Score: 0</p>
+            <button onclick="location.reload()">Play Again</button>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const scoreDisplay = document.getElementById('score');
+        const livesDisplay = document.getElementById('lives');
+        const gameOverScreen = document.getElementById('gameOver');
+        const finalScoreDisplay = document.getElementById('finalScore');
+
+        // Set canvas size
+        function resizeCanvas() {
+            canvas.width = canvas.offsetWidth;
+            canvas.height = canvas.offsetHeight;
+        }
+        resizeCanvas();
+        window.addEventListener('resize', resizeCanvas);
+
+        // Game variables
+        let score = 0;
+        let lives = 5;
+        let gameRunning = true;
+        let fruits = [];
+        let particles = [];
+        let sliceTrail = [];
+        let comboCounter = 0;
+        let lastComboTime = 0;
+
+        // Fruit class
+        class Fruit {
+            constructor() {
+                this.x = Math.random() * (canvas.width - 40) + 20;
+                this.y = canvas.height + 30;
+                this.vx = (Math.random() - 0.5) * 3;
+                this.vy = -Math.random() * 8 - 6;
+                this.radius = 15;
+                this.rotation = 0;
+                this.rotationSpeed = (Math.random() - 0.5) * 0.15;
+                this.sliced = false;
+                this.type = ['apple', 'orange', 'watermelon', 'banana', 'pineapple', 'strawberry', 'lemon'][Math.floor(Math.random() * 7)];
+                this.color = this.getColor();
+            }
+
+            getColor() {
+                const colors = {
+                    apple: '#e74c3c',
+                    orange: '#f39c12',
+                    watermelon: '#27ae60',
+                    banana: '#f1c40f',
+                    pineapple: '#f39c12',
+                    strawberry: '#e74c3c',
+                    lemon: '#f1c40f'
+                };
+                return colors[this.type];
+            }
+
+            update() {
+                this.vy += 0.15; // gravity - reduced for slower movement
+                this.x += this.vx;
+                this.y += this.vy;
+                this.rotation += this.rotationSpeed;
+            }
+
+            draw() {
+                ctx.save();
+                ctx.translate(this.x, this.y);
+                ctx.rotate(this.rotation);
+
+                switch(this.type) {
+                    case 'apple':
+                        this.drawApple();
+                        break;
+                    case 'orange':
+                        this.drawOrange();
+                        break;
+                    case 'watermelon':
+                        this.drawWatermelon();
+                        break;
+                    case 'banana':
+                        this.drawBanana();
+                        break;
+                    case 'pineapple':
+                        this.drawPineapple();
+                        break;
+                    case 'strawberry':
+                        this.drawStrawberry();
+                        break;
+                    case 'lemon':
+                        this.drawLemon();
+                        break;
+                }
+
+                ctx.restore();
+            }
+
+            drawApple() {
+                // Apple body
+                ctx.fillStyle = '#e74c3c';
+                ctx.beginPath();
+                ctx.arc(0, 0, this.radius, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Apple indent at top
+                ctx.fillStyle = '#c0392b';
+                ctx.beginPath();
+                ctx.arc(-3, -this.radius + 3, 4, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Stem
+                ctx.strokeStyle = '#8B4513';
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                ctx.moveTo(0, -this.radius);
+                ctx.lineTo(0, -this.radius - 8);
+                ctx.stroke();
+
+                // Leaf
+                ctx.fillStyle = '#27ae60';
+                ctx.beginPath();
+                ctx.ellipse(6, -this.radius - 4, 4, 2.5, 0.3, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Shine
+                ctx.fillStyle = 'rgba(255, 255, 255, 0.5)';
+                ctx.beginPath();
+                ctx.arc(-6, -5, 5, 0, Math.PI * 2);
+                ctx.fill();
+            }
+
+            drawOrange() {
+                // Orange body
+                ctx.fillStyle = '#f39c12';
+                ctx.beginPath();
+                ctx.arc(0, 0, this.radius, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Orange segments
+                ctx.strokeStyle = '#e67e22';
+                ctx.lineWidth = 1;
+                for (let i = 0; i < 4; i++) {
+                    ctx.beginPath();
+                    ctx.moveTo(0, 0);
+                    const angle = (i * Math.PI * 2) / 4;
+                    ctx.lineTo(Math.cos(angle) * this.radius, Math.sin(angle) * this.radius);
+                    ctx.stroke();
+                }
+
+                // Segment circles
+                ctx.beginPath();
+                ctx.arc(0, 0, this.radius * 0.6, 0, Math.PI * 2);
+                ctx.strokeStyle = '#e67e22';
+                ctx.lineWidth = 1;
+                ctx.stroke();
+
+                // Top leaf
+                ctx.fillStyle = '#27ae60';
+                ctx.beginPath();
+                ctx.ellipse(0, -this.radius - 2, 3, 2, 0, 0, Math.PI * 2);
+                ctx.fill();
+            }
+
+            drawWatermelon() {
+                // Outer green rind
+                ctx.fillStyle = '#27ae60';
+                ctx.beginPath();
+                ctx.arc(0, 0, this.radius, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Red flesh
+                ctx.fillStyle = '#e74c3c';
+                ctx.beginPath();
+                ctx.arc(0, 0, this.radius - 2, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Seeds
+                ctx.fillStyle = '#000';
+                const seedPositions = [
+                    {x: -5, y: -3}, {x: 5, y: -3},
+                    {x: -5, y: 3}, {x: 5, y: 3},
+                    {x: 0, y: 0}
+                ];
+                seedPositions.forEach(pos => {
+                    ctx.beginPath();
+                    ctx.arc(pos.x, pos.y, 1.5, 0, Math.PI * 2);
+                    ctx.fill();
+                });
+
+                // Shine
+                ctx.fillStyle = 'rgba(255, 255, 255, 0.4)';
+                ctx.beginPath();
+                ctx.arc(-6, -6, 4, 0, Math.PI * 2);
+                ctx.fill();
+            }
+
+            drawBanana() {
+                // Banana body - curved shape
+                ctx.fillStyle = '#f1c40f';
+                ctx.beginPath();
+                ctx.bezierCurveTo(-10, -15, -10, 15, 5, 15);
+                ctx.bezierCurveTo(8, 8, 8, -8, -5, -15);
+                ctx.closePath();
+                ctx.fill();
+
+                // Banana ridges
+                ctx.strokeStyle = '#f39c12';
+                ctx.lineWidth = 1;
+                for (let i = -10; i < 15; i += 8) {
+                    ctx.beginPath();
+                    ctx.moveTo(-8, i);
+                    ctx.bezierCurveTo(-8, i, 3, i + 3, 5, i);
+                    ctx.stroke();
+                }
+
+                // End caps
+                ctx.fillStyle = '#d4a017';
+                ctx.beginPath();
+                ctx.ellipse(-7, -15, 4, 3, -0.3, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.beginPath();
+                ctx.ellipse(6, 15, 4, 3, 0.3, 0, Math.PI * 2);
+                ctx.fill();
+            }
+
+            drawPineapple() {
+                // Pineapple body
+                ctx.fillStyle = '#f39c12';
+                ctx.beginPath();
+                ctx.arc(0, 2, this.radius, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Pineapple pattern
+                ctx.strokeStyle = '#e67e22';
+                ctx.lineWidth = 1;
+                for (let y = -12; y <= 12; y += 6) {
+                    for (let x = -10; x <= 10; x += 5) {
+                        ctx.strokeRect(x - 2, y, 4, 4);
+                    }
+                }
+
+                // Crown leaves
+                const leafPositions = [
+                    {x: -6, y: -18},
+                    {x: 0, y: -20},
+                    {x: 6, y: -18}
+                ];
+                ctx.fillStyle = '#27ae60';
+                leafPositions.forEach(pos => {
+                    ctx.beginPath();
+                    ctx.ellipse(pos.x, pos.y, 2, 5, pos.x * 0.1, 0, Math.PI * 2);
+                    ctx.fill();
+                });
+            }
+
+            drawStrawberry() {
+                // Strawberry body
+                ctx.fillStyle = '#e74c3c';
+                ctx.beginPath();
+                ctx.ellipse(0, 3, this.radius, this.radius + 3, 0, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Strawberry seeds
+                ctx.fillStyle = '#c0392b';
+                const seedPositions = [
+                    {x: -6, y: -2}, {x: 0, y: -4}, {x: 6, y: -2},
+                    {x: -4, y: 2}, {x: 4, y: 2},
+                    {x: -6, y: 6}, {x: 0, y: 8}, {x: 6, y: 6}
+                ];
+                seedPositions.forEach(pos => {
+                    ctx.beginPath();
+                    ctx.arc(pos.x, pos.y, 1, 0, Math.PI * 2);
+                    ctx.fill();
+                });
+
+                // Green crown
+                ctx.fillStyle = '#27ae60';
+                const crownLeaves = [
+                    {x: -5, y: -15}, {x: 0, y: -18}, {x: 5, y: -15}
+                ];
+                crownLeaves.forEach(pos => {
+                    ctx.beginPath();
+                    ctx.ellipse(pos.x, pos.y, 1.5, 4, pos.x * 0.1, 0, Math.PI * 2);
+                    ctx.fill();
+                });
+            }
+
+            drawLemon() {
+                // Lemon body - oval shape
+                ctx.fillStyle = '#f1c40f';
+                ctx.beginPath();
+                ctx.ellipse(0, 0, this.radius * 1.2, this.radius * 0.8, 0, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Bumpy texture
+                ctx.fillStyle = '#f39c12';
+                for (let i = 0; i < 8; i++) {
+                    const angle = (i * Math.PI * 2) / 8;
+                    const x = Math.cos(angle) * (this.radius * 1.1);
+                    const y = Math.sin(angle) * (this.radius * 0.7);
+                    ctx.beginPath();
+                    ctx.arc(x, y, 2, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+
+                // Stem ends
+                ctx.fillStyle = '#8B4513';
+                ctx.beginPath();
+                ctx.ellipse(-this.radius, 0, 2, 2.5, -0.3, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.beginPath();
+                ctx.ellipse(this.radius, 0, 2, 2.5, 0.3, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Shine
+                ctx.fillStyle = 'rgba(255, 255, 255, 0.5)';
+                ctx.beginPath();
+                ctx.arc(-8, -4, 5, 0, Math.PI * 2);
+                ctx.fill();
+            }
+
+            isOffScreen() {
+                return this.y > canvas.height + 50;
+            }
+        }
+
+        // Particle class for slice effect
+        class Particle {
+            constructor(x, y, color) {
+                this.x = x;
+                this.y = y;
+                this.vx = (Math.random() - 0.5) * 8;
+                this.vy = (Math.random() - 0.5) * 8 - 2;
+                this.life = 1;
+                this.size = Math.random() * 6 + 4;
+                this.color = color;
+            }
+
+            update() {
+                this.x += this.vx;
+                this.y += this.vy;
+                this.vy += 0.2; // gravity
+                this.life -= 0.02;
+            }
+
+            draw() {
+                ctx.save();
+                ctx.globalAlpha = this.life;
+                ctx.fillStyle = this.color;
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.restore();
+            }
+
+            isAlive() {
+                return this.life > 0;
+            }
+        }
+
+        // Slice trail for visual feedback
+        class SliceTrailPoint {
+            constructor(x, y) {
+                this.x = x;
+                this.y = y;
+                this.life = 15;
+            }
+
+            update() {
+                this.life--;
+            }
+
+            draw() {
+                ctx.strokeStyle = `rgba(255, 255, 255, ${this.life / 15})`;
+                ctx.lineWidth = 3;
+                ctx.lineCap = 'round';
+                ctx.lineJoin = 'round';
+            }
+        }
+
+        // Mouse tracking
+        let mouseX = 0;
+        let mouseY = 0;
+        let isDrawing = false;
+
+        canvas.addEventListener('mousedown', (e) => {
+            if (!gameRunning) return;
+            isDrawing = true;
+            mouseX = e.offsetX;
+            mouseY = e.offsetY;
+            sliceTrail = [];
+        });
+
+        canvas.addEventListener('mousemove', (e) => {
+            if (!gameRunning) return;
+            mouseX = e.offsetX;
+            mouseY = e.offsetY;
+
+            if (isDrawing) {
+                sliceTrail.push(new SliceTrailPoint(mouseX, mouseY));
+                checkFruitCollision();
+            }
+        });
+
+        canvas.addEventListener('mouseup', () => {
+            isDrawing = false;
+        });
+
+        canvas.addEventListener('mouseleave', () => {
+            isDrawing = false;
+        });
+
+        // Touch support
+        canvas.addEventListener('touchstart', (e) => {
+            if (!gameRunning) return;
+            isDrawing = true;
+            const rect = canvas.getBoundingClientRect();
+            mouseX = e.touches[0].clientX - rect.left;
+            mouseY = e.touches[0].clientY - rect.top;
+            sliceTrail = [];
+        });
+
+        canvas.addEventListener('touchmove', (e) => {
+            if (!gameRunning) return;
+            e.preventDefault();
+            const rect = canvas.getBoundingClientRect();
+            mouseX = e.touches[0].clientX - rect.left;
+            mouseY = e.touches[0].clientY - rect.top;
+
+            if (isDrawing) {
+                sliceTrail.push(new SliceTrailPoint(mouseX, mouseY));
+                checkFruitCollision();
+            }
+        });
+
+        canvas.addEventListener('touchend', () => {
+            isDrawing = false;
+        });
+
+        // Check fruit collision with slice
+        function checkFruitCollision() {
+            fruits.forEach(fruit => {
+                if (fruit.sliced) return;
+
+                const dist = Math.hypot(mouseX - fruit.x, mouseY - fruit.y);
+                if (dist < fruit.radius + 5) {
+                    sliceFruit(fruit);
+                }
+            });
+        }
+
+        // Slice fruit
+        function sliceFruit(fruit) {
+            fruit.sliced = true;
+            score += 10;
+            
+            // Combo system
+            comboCounter++;
+            lastComboTime = Date.now();
+            if (comboCounter > 1) {
+                score += (comboCounter - 1) * 5;
+            }
+
+            scoreDisplay.textContent = `Score: ${score}`;
+
+            // Create particles
+            for (let i = 0; i < 8; i++) {
+                particles.push(new Particle(fruit.x, fruit.y, fruit.color));
+            }
+
+            // Play visual feedback
+            createComboText(fruit.x, fruit.y);
+        }
+
+        // Combo text display
+        function createComboText(x, y) {
+            if (comboCounter > 1) {
+                const comboText = document.createElement('div');
+                comboText.className = 'combo-text';
+                comboText.textContent = comboCounter + 'x COMBO!';
+                comboText.style.left = x + 'px';
+                comboText.style.top = y + 'px';
+                document.getElementById('gameContainer').appendChild(comboText);
+
+                setTimeout(() => comboText.remove(), 500);
+            }
+        }
+
+        // Reset combo after 1 second of inactivity
+        setInterval(() => {
+            if (Date.now() - lastComboTime > 1000) {
+                comboCounter = 0;
+            }
+        }, 100);
+
+        // Spawn fruits
+        function spawnFruit() {
+            fruits.push(new Fruit());
+        }
+
+        // Game loop
+        function update() {
+            // Update fruits
+            fruits.forEach((fruit, index) => {
+                fruit.update();
+
+                if (fruit.isOffScreen()) {
+                    if (!fruit.sliced) {
+                        lives--;
+                        updateLives();
+                        if (lives <= 0) {
+                            endGame();
+                        }
+                    }
+                    fruits.splice(index, 1);
+                }
+            });
+
+            // Update particles
+            particles.forEach((particle, index) => {
+                particle.update();
+                if (!particle.isAlive()) {
+                    particles.splice(index, 1);
+                }
+            });
+
+            // Update slice trail
+            sliceTrail.forEach((point, index) => {
+                point.update();
+                if (point.life <= 0) {
+                    sliceTrail.splice(index, 1);
+                }
+            });
+        }
+
+        function draw() {
+            // Clear canvas
+            ctx.fillStyle = 'rgba(135, 206, 235, 0.1)';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            // Draw fruits
+            fruits.forEach(fruit => {
+                fruit.draw();
+            });
+
+            // Draw particles
+            particles.forEach(particle => {
+                particle.draw();
+            });
+
+            // Draw slice trail
+            if (sliceTrail.length > 1) {
+                ctx.strokeStyle = 'rgba(255, 255, 255, 0.6)';
+                ctx.lineWidth = 4;
+                ctx.lineCap = 'round';
+                ctx.lineJoin = 'round';
+                ctx.beginPath();
+                ctx.moveTo(sliceTrail[0].x, sliceTrail[0].y);
+                for (let i = 1; i < sliceTrail.length; i++) {
+                    ctx.lineTo(sliceTrail[i].x, sliceTrail[i].y);
+                }
+                ctx.stroke();
+            }
+        }
+
+        function updateLives() {
+            const hearts = '❤️'.repeat(Math.max(0, lives));
+            livesDisplay.textContent = `Lives: ${hearts}`;
+        }
+
+        function endGame() {
+            gameRunning = false;
+            finalScoreDisplay.textContent = `Final Score: ${score}`;
+            gameOverScreen.style.display = 'block';
+        }
+
+        // Main game loop
+        function gameLoop() {
+            if (gameRunning) {
+                update();
+                draw();
+            }
+            requestAnimationFrame(gameLoop);
+        }
+
+        // Spawn fruits at intervals
+        setInterval(() => {
+            if (gameRunning) {
+                spawnFruit();
+            }
+        }, 900);
+
+        // Initialize
+        updateLives();
+        gameLoop();
+
+        // Debug info
+        console.log('Fruit Ninja loaded! Use mouse to slice fruits.');
+    </script>
+</body>
+</html>
